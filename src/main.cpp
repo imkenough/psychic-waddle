@@ -1,14 +1,16 @@
 /*
  * NavDisplay - ESP32-C3 SuperMini + ILI9341 Navigation Display
- * Milestone M2: WiFi + Web Upload + BLE + Display
+ * Milestone M3: Navigation Engine + WiFi + BLE + Display
  */
 
-#define CURRENT_MILESTONE 2
+#define CURRENT_MILESTONE 3
 
 #include <Arduino.h>
 #include "config/Config.h"
 #include "display/Display.h"
 #include "navigation/NavTypes.h"
+#include "navigation/NavEngine.h"
+#include "navigation/Route.h"
 #include "comm/BleService.h"
 #include "comm/Protocol.h"
 #include "comm/WifiManager.h"
@@ -18,6 +20,7 @@ Display display;
 NavStatus current_status;
 BleService ble;
 WifiManager wifi;
+NavEngine::Engine nav_engine;
 
 // Serial command buffer
 #define CMD_BUF_SIZE 128
@@ -51,6 +54,9 @@ bool nav_sim_running = false;
 float sim_lat = 40.7128f;
 float sim_lon = -74.0060f;
 
+// Global route for simulation
+Route::RouteData sim_route;
+
 void setup() {
     Serial.begin(115200);
     delay(1000);
@@ -83,10 +89,64 @@ void setup() {
         Serial.println("[WiFi] Ready");
     }
 
+    // Initialize NavEngine
+    NavEngine::Config nav_cfg;
+    nav_cfg.warn_distance_m = Config::instance().get().nav.turn_warn_dist;
+    nav_cfg.now_distance_m = Config::instance().get().nav.turn_now_dist;
+    nav_cfg.metric_units = Config::instance().get().nav.metric_units;
+    nav_cfg.auto_start = Config::instance().get().nav.auto_start_nav;
+    nav_engine.begin(nav_cfg);
+    
+    // Set NavEngine callbacks
+    nav_engine.onTurn([](const NavEngine::TurnInfo& turn, uint8_t warn_level) {
+        // Update display turn info
+        current_status.next_turn.distance_m = turn.distance_m;
+        strlcpy(current_status.next_turn.direction, turn.direction, sizeof(current_status.next_turn.direction));
+        strlcpy(current_status.next_turn.street_name, turn.street, sizeof(current_status.next_turn.street_name));
+        current_status.next_turn.bearing_deg = turn.bearing;
+        current_status.next_turn.is_final = turn.is_final;
+        current_status.current_turn = turn.index + 1;
+        current_status.total_turns = turn.total;
+        current_status.dist_to_dest_m = turn.distance_to_dest_m;
+        current_status.eta_seconds = turn.eta_seconds;
+        
+        // Update display
+        if (display.currentScreen() == SCREEN_NAVIGATION) {
+            display.updateNavigation(current_status);
+        }
+        
+        // Send BLE update
+        if (ble.isConnected()) {
+            ble.sendTurnUpdate(current_status);
+        }
+    });
+    
+    nav_engine.onArrival([]() {
+        Serial.println("[Main] Navigation ARRIVED!");
+        current_status.next_turn.distance_m = 0;
+        strlcpy(current_status.next_turn.direction, "arrive", sizeof(current_status.next_turn.direction));
+        strlcpy(current_status.next_turn.street_name, "Destination", sizeof(current_status.next_turn.street_name));
+        current_status.next_turn.is_final = true;
+        if (display.currentScreen() == SCREEN_NAVIGATION) {
+            display.updateNavigation(current_status);
+        }
+    });
+    
+    nav_engine.onOffRoute([](double distance) {
+        Serial.printf("[Main] Off route: %.0fm\n", distance);
+        // Could trigger recalculation here
+    });
+    
+    nav_engine.onStateChange([](NavEngine::State old_state, NavEngine::State new_state) {
+        if (new_state == NavEngine::STATE_ACTIVE) {
+            display.showScreen(SCREEN_NAVIGATION);
+        }
+    });
+
     // Show boot screen
     display.showScreen(SCREEN_BOOT);
 
-    Serial.println("\n=== NavDisplay M2 - WiFi + BLE + Display ===");
+    Serial.println("\n=== NavDisplay M3 - Navigation Engine + WiFi + BLE + Display ===");
     Serial.println("Type 'help' for commands");
     Serial.print("> ");
 }
@@ -116,15 +176,19 @@ void loop() {
     // WiFi loop
     wifi.loop();
 
-    // Simulated navigation updates
-    if (nav_sim_running && millis() - last_nav_update > 2000) {
-        updateSimulatedNav();
-        last_nav_update = millis();
-        
-        // Send turn update via BLE
-        if (ble.isConnected()) {
-            ble.sendTurnUpdate(current_status);
+    // NavEngine update (simulated GPS for testing)
+    static unsigned long last_gps_update = 0;
+    static int sim_point = 0;
+    if (nav_sim_running && millis() - last_gps_update > 1000) {
+        // Simulate moving along route
+        if (sim_route.turn_count > 0 && sim_point < sim_route.turn_count) {
+            // Move towards current turn
+            const Route::Turn& t = sim_route.turns[sim_point];
+            nav_engine.update(t.lat, t.lon, 5.0, 0, 8, true);
+            sim_point++;
+            if (sim_point >= sim_route.turn_count) sim_point = sim_route.turn_count - 1;
         }
+        last_gps_update = millis();
     }
 
     // Update display status bar periodically (battery, etc)
@@ -205,6 +269,10 @@ void handleCommand(const char* cmd) {
         serializeJson(doc, json);
         Serial.printf("[Test] Sending route via BLE: %s\n", json.c_str());
         onBleCommand(Protocol::CMD_ROUTE, doc);
+        
+        // Also populate sim_route for simulation
+        Route::parseJSON(json, sim_route);
+        nav_engine.setRoute(sim_route);
     }
     else if (strcmp(cmd, "bletestrx") == 0) {
         // Test RX callback directly with a JSON string
@@ -212,25 +280,47 @@ void handleCommand(const char* cmd) {
         Serial.printf("[Test] Testing RX callback directly: %s\n", test_json);
         ble.testCommand(test_json);
     }
-    else if (strcmp(cmd, "nav") == 0) {
-        nav_sim_running = !nav_sim_running;
-        if (nav_sim_running) {
-            display.showScreen(SCREEN_NAVIGATION);
-            current_status.gps_fix = true;
-            current_status.gps_sats = 8;
-            current_status.current_turn = 1;
-            current_status.total_turns = 5;
-            current_status.dist_to_dest_m = 2500;
-            current_status.eta_seconds = 480;
-            strcpy(current_status.next_turn.direction, "left");
-            strcpy(current_status.next_turn.street_name, "Main St");
-            current_status.next_turn.distance_m = 150;
-            current_status.next_turn.bearing_deg = 270;
-            display.updateNavigation(current_status);
-            Serial.println("Navigation simulation STARTED");
-        } else {
-            Serial.println("Navigation simulation STOPPED");
+    else if (strcmp(cmd, "nav") == 0 || strncmp(cmd, "nav ", 4) == 0) {
+        const char* args = cmd + 3;
+        while (*args == ' ') args++;
+        
+        if (strcmp(args, "start") == 0 || strcmp(args, "") == 0) {
+            if (sim_route.turn_count > 0) {
+                nav_sim_running = true;
+                nav_engine.setRoute(sim_route);
+                nav_engine.start();
+                display.showScreen(SCREEN_NAVIGATION);
+                Serial.println("Navigation STARTED with NavEngine");
+            } else {
+                Serial.println("No route loaded! Use 'bletest' first.");
+            }
+        } else if (strcmp(args, "stop") == 0) {
+            nav_engine.stop();
+            nav_sim_running = false;
             display.showScreen(SCREEN_BOOT);
+            Serial.println("Navigation STOPPED");
+        } else if (strcmp(args, "next") == 0) {
+            nav_engine.nextTurn();
+        } else if (strcmp(args, "prev") == 0) {
+            nav_engine.prevTurn();
+        } else {
+            // Toggle
+            nav_sim_running = !nav_sim_running;
+            if (nav_sim_running) {
+                if (sim_route.turn_count > 0) {
+                    nav_engine.setRoute(sim_route);
+                    nav_engine.start();
+                    display.showScreen(SCREEN_NAVIGATION);
+                    Serial.println("Navigation STARTED with NavEngine");
+                } else {
+                    Serial.println("No route loaded! Use 'bletest' first.");
+                    nav_sim_running = false;
+                }
+            } else {
+                nav_engine.stop();
+                display.showScreen(SCREEN_BOOT);
+                Serial.println("Navigation STOPPED");
+            }
         }
     }
     else if (strcmp(cmd, "heap") == 0) {
@@ -247,7 +337,7 @@ void handleCommand(const char* cmd) {
 }
 
 void printHelp() {
-    Serial.println("\n=== NavDisplay M2 Commands ===");
+    Serial.println("\n=== NavDisplay M3 Commands ===");
     Serial.println("  help          - Show this help");
     Serial.println("  config        - Show current config");
     Serial.println("  screen <id>   - Switch screen (0=boot, 1=conn, 2=nav, 3=list, 4=settings, 5=error)");
@@ -262,7 +352,11 @@ void printHelp() {
     Serial.println("  bletest       - Send test route via BLE (simulate phone)");
     Serial.println("  bletestrx     - Test RX callback directly (debug)");
     Serial.println("  gps <lat> <lon> - Simulate GPS position");
-    Serial.println("  nav           - Toggle navigation simulation");
+    Serial.println("  nav           - Toggle navigation (NavEngine)");
+    Serial.println("  nav start     - Start navigation");
+    Serial.println("  nav stop      - Stop navigation");
+    Serial.println("  nav next      - Next turn (manual)");
+    Serial.println("  nav prev      - Previous turn (manual)");
     Serial.println("  heap          - Show memory info");
     Serial.println("  reset         - Factory reset config");
     Serial.println("  reboot        - Restart device");

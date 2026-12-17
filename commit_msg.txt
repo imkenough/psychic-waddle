@@ -1,0 +1,11 @@
+M2 Complete: WiFi + Web Upload + BLE + Display
+
+- ESP32-C3 SuperMini + ILI9341 display working
+- BLE GATT service (Nordic UART compatible)
+- WiFi AP mode with web server (AsyncWebServer)
+- Drag-drop GPX/JSON route upload at 192.168.4.1
+- Route storage to SPIFFS
+- GPX/JSON parsing
+- 6-screen UI with large turn arrows
+- Memory: 107KB free heap, 51% flash (3MB app partition)
+- Serial debug commands for all features
