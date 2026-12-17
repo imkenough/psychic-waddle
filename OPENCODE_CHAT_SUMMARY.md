@@ -71,8 +71,11 @@ navigation-display/
 │   │   ├── BleService.h/.cpp       # BLE GATT peripheral
 │   │   ├── Protocol.h/.cpp         # JSON protocol definitions
 │   │   └── WifiManager.h/.cpp      # WiFi AP + AsyncWebServer
-│   └── navigation/                 # Navigation types
-│       └── NavTypes.h
+│   └── navigation/                 # Navigation engine
+│       ├── NavTypes.h
+│       ├── Geo.h/.cpp              # Haversine, bearing, RDP
+│       ├── Route.h/.cpp            # GPX/JSON parsing
+│       └── NavEngine.h/.cpp        # State machine + callbacks
 ├── platformio.ini                  # Build config (huge_app.csv partition)
 ├── pinss.txt                       # Original wiring reference
 ├── .gitignore
@@ -139,24 +142,37 @@ reboot            - Restart device
 
 ---
 
-## Next Milestones (Planned)
+## Milestone Progress
 
-### M3: Route Parsing & Navigation Engine
-- Streaming GPX parser (low RAM)
-- Ramer-Douglas-Peucker simplification (ε=5m)
-- Haversine distance + bearing
-- Turn detection (100m/50m/0m)
-- Navigation state machine
-- Off-route detection
+### ✅ M0 Complete - Display & Config Framework
+- Display driver, 6-screen UI, NVS config, serial debug menu
 
-### M4: Polish UI
-- Animations, screensaver, sunlight readability
-- Marquee street names
+### ✅ M1 Complete - BLE Peripheral
+- Nordic UART GATT service, JSON protocol, fragmented write handling, stack overflow fix
+
+### ✅ M2 Complete - WiFi + Web Upload
+- AP mode, AsyncWebServer, drag-drop GPX/JSON, SPIFFS storage, REST APIs
+
+### ✅ M3 Complete - Navigation Engine
+- State machine (IDLE/LOADED/ACTIVE/ARRIVED/OFF_ROUTE/PAUSED)
+- Turn detection with configurable thresholds
+- Manual + auto turn advance
+- Off-route detection, arrival detection
+- Geo utilities: Haversine, bearing, RDP simplification
+- GPX/JSON parsers, route serialization
+- Callbacks: turn, arrival, off_route, state_change
+- Serial commands: nav start/stop/next/prev
+
+### 🔄 M4: Polish UI (Next)
+- Smooth turn animations
+- Screensaver with auto-dim
+- Sunlight readability optimizations
+- Marquee scrolling for long street names
 
 ### M5: GPS Integration
 - UART GPS + phone GPS fusion
 - Kalman filter
-- Auto-start navigation
+- Auto-start navigation on GPS fix
 
 ### M6: Production Hardening
 - OTA updates, watchdog, power management
@@ -164,4 +180,10 @@ reboot            - Restart device
 
 ---
 
-*Generated from OpenCode session - M2 Complete*
+## Current Firmware
+**Location:** `.pio/build/lolin_c3_mini/firmware.bin`
+**Git Commit:** `1431815` (M3 Complete)
+
+---
+
+*Generated from OpenCode session - M3 Complete*
