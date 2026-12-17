@@ -1,0 +1,85 @@
+/*
+ * ESP32-C3 SuperMini + ILI9341 Display Test
+ * Using Adafruit ILI9341 + Adafruit GFX libraries
+ * (Compatible with ESP32 Arduino Core v3.x)
+ *
+ * Wiring:
+ *   TFT_MOSI -> GPIO 6
+ *   TFT_SCLK -> GPIO 4
+ *   TFT_CS   -> GPIO 10
+ *   TFT_DC   -> GPIO 7
+ *   TFT_RST  -> GPIO 20
+ *   TFT_MISO -> GPIO 5  (optional for read-back)
+ *   TFT_LED  -> 3.3V
+ */
+
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ILI9341.h>
+
+// Pin definitions
+#define TFT_CS   10
+#define TFT_DC    7
+#define TFT_RST  20
+#define TFT_MOSI  6
+#define TFT_SCLK  4
+#define TFT_MISO  5
+
+// Create display object using custom SPI pins
+Adafruit_ILI9341 tft = Adafruit_ILI9341(TFT_CS, TFT_DC, TFT_MOSI, TFT_SCLK, TFT_RST, TFT_MISO);
+
+void setup() {
+  Serial.begin(115200);
+  delay(1000);
+  Serial.println("Starting display init...");
+
+  tft.begin();
+  Serial.println("Display initialized.");
+
+  // Landscape orientation
+  tft.setRotation(1);
+
+  // Fill with black
+  tft.fillScreen(ILI9341_BLACK);
+  Serial.println("Screen cleared.");
+
+  // --- Blue header bar ---
+  tft.fillRect(0, 0, 320, 35, ILI9341_NAVY);
+  tft.setTextColor(ILI9341_YELLOW);
+  tft.setTextSize(2);
+  tft.setCursor(15, 9);
+  tft.println("ESP32-C3 + ILI9341");
+
+  // --- Divider ---
+  tft.drawFastHLine(10, 42, 300, ILI9341_WHITE);
+
+  // --- Status ---
+//  tft.setTextColor(ILI9341_GREEN);
+//  tft.setTextSize(2);
+//  tft.setCursor(15, 55);
+//  tft.println("Status: ONLINE");
+
+  // --- Welcome message ---
+  tft.setTextColor(ILI9341_WHITE);
+  tft.setCursor(15, 90);
+  tft.println("halo");
+  tft.setCursor(15, 115);
+  tft.println("text text");
+
+  // --- Library info ---
+  tft.setTextColor(ILI9341_CYAN);
+  tft.setCursor(15, 155);
+  tft.println("asdasdgasfadsfa");
+
+  // --- Footer ---
+  tft.setTextSize(1);
+  tft.setTextColor(ILI9341_LIGHTGREY);
+  tft.setCursor(15, 210);
+  tft.println("asdasddsasdfadf");
+
+  Serial.println("Display complete");
+}
+
+void loop() {
+  // Static display - nothing to do
+}
